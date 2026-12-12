@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panel de Cobros SMS Flash</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #0d1321;
+      color: #f1f5f9;
+      margin: 0;
+      padding: 18px;
+    }
+    .card {
+      max-width: 720px;
+      margin: auto;
+      background: #162033;
+      padding: 18px;
+      border-radius: 10px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+    }
+    h2 {
+      margin-top: 0;
+      color: #2ec4b6;
+    }
+    label {
+      display: block;
+      margin-top: 12px;
+      margin-bottom: 5px;
+      font-size: 14px;
+      color: #cbd5e1;
+    }
+    input, textarea, button {
+      width: 100%;
+      box-sizing: border-box;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      padding: 10px;
+      font-size: 14px;
+    }
+    input, textarea {
+      background: #0f172a;
+      color: #fff;
+    }
+    textarea {
+      min-height: 130px;
+      resize: vertical;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .row input[type="checkbox"] {
+      width: auto;
+      transform: scale(1.2);
+    }
+    button {
+      margin-top: 14px;
+      background: #2ec4b6;
+      color: #08121e;
+      font-weight: bold;
+      border: none;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    #log {
+      margin-top: 16px;
+      background: #090e1a;
+      padding: 12px;
+      border-radius: 6px;
+      max-height: 240px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 13px;
+      white-space: pre-line;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Panel Emisor SMS Flash</h2>
+
+    <label for="apiUrl">URL de tu backend (/api/enviar-flash)</label>
+    <input id="apiUrl" type="text" value="https://TU-SERVIDOR.com/api/enviar-flash" />
+
+    <label for="listaEnvios">Lista (una línea por envío: telefono | mensaje)</label>
+    <textarea id="listaEnvios" placeholder="95797995 | Aviso de cobro pendiente&#10;98887766 | Recordatorio de cuota hoy"></textarea>
+
+    <label for="pausaMs">Pausa entre envíos (milisegundos)</label>
+    <input id="pausaMs" type="number" value="1500" min="300" step="100" />
+
+    <div class="row">
+      <input id="chkFlash" type="checkbox" checked />
+      <label for="chkFlash" style="margin:0;">Solicitar Flash / Clase 0</label>
+    </div>
+
+    <button id="btnEnviar" type="button">ENVIAR LOTE</button>
+
+    <div id="log">Listo para enviar.</div>
+  </div>
+
+  <script>
+    const btnEnviar = document.getElementById("btnEnviar");
+    const logEl = document.getElementById("log");
+
+    function agregarLog(texto) {
+      const hora = new Date().toLocaleTimeString();
+      logEl.textContent = `[${hora}] ${texto}\n` + logEl.textContent;
+    }
+
+    function esperar(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    function parsearLineas(texto) {
+      return texto
+        .split("\n")
+        .map(l => l.trim())
+        .filter(Boolean)
+        .map(linea => {
+          const partes = linea.split("|");
+          if (partes.length < 2) return null;
+          const telefono = partes[0].trim();
+          const mensaje = partes.slice(1).join("|").trim();
+          if (!telefono || !mensaje) return null;
+          return { telefono, mensaje };
+        })
+        .filter(Boolean);
+    }
+
+    btnEnviar.addEventListener("click", async () => {
+      const url = document.getElementById("apiUrl").value.trim();
+      const pausa = Number(document.getElementById("pausaMs").value) || 1500;
+      const flash = document.getElementById("chkFlash").checked;
+      const items = parsearLineas(document.getElementById("listaEnvios").value);
+
+      if (!url) {
+        agregarLog("ERROR: Ingresa la URL del backend.");
+        return;
+      }
+      if (items.length === 0) {
+        agregarLog("ERROR: Agrega al menos una línea con formato telefono | mensaje.");
+        return;
+      }
+
+      btnEnviar.disabled = true;
+      agregarLog(`Iniciando envío de ${items.length} mensaje(s)...`);
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        try {
+          const resp = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              telefono: item.telefono,
+              mensaje: item.mensaje,
+              flash
+            })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            agregarLog(`FALLO -> ${item.telefono}: ${data.error || resp.status}`);
+          } else {
+            agregarLog(`OK -> ${item.telefono} (${data.id || "enviado"})`);
+          }
+        } catch (err) {
+          agregarLog(`ERROR RED -> ${item.telefono}: ${err.message}`);
+        }
+
+        if (i < items.length - 1) {
+          await esperar(pausa);
+        }
+      }
+
+      agregarLog("Proceso de lote finalizado.");
+      btnEnviar.disabled = false;
+    });
+  </script>
+</body>
+</html>
